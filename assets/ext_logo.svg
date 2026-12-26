@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 152 152" width="152" height="152" role="img" aria-label="ALAM Analyzer">
+  <rect x="1" y="1" width="150" height="150" fill="#0A0A0C" stroke="#555559" stroke-width="2"/>
+  <line x1="12" y1="127" x2="100" y2="127" stroke="#33333A" stroke-width="2"/>
+  <g fill="#4A9EFF">
+    <rect x="36" y="88" width="74" height="5"/>
+    <rect x="32" y="99" width="78" height="5"/>
+  </g>
+  <polyline points="102,82 116,96 102,110" fill="none" stroke="#4A9EFF" stroke-width="5" stroke-linejoin="miter"/>
+  <polygon points="18,126 58,26 98,126 90,126 58,46 26,126" fill="#0A0A0C" stroke="#0A0A0C" stroke-width="4" stroke-linejoin="miter"/>
+  <polygon points="18,126 58,26 98,126 90,126 58,46 26,126" fill="#E6E6E6"/>
+  <rect x="126" y="92" width="8" height="8" fill="#0A0A0C" stroke="#E0A040" stroke-width="2"/>
+  <polyline points="104,129 108,125 112,129 116,125 120,129 124,125 128,129 132,125 136,129 140,125" fill="none" stroke="#E5775A" stroke-width="2" stroke-linejoin="miter"/>
+  <polyline points="112.5,142 116,135 119.5,142" fill="none" stroke="#E6E6E6" stroke-width="2" stroke-linejoin="miter"/>
+</svg>

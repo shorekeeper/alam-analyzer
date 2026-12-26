@@ -1,0 +1,227 @@
+'use strict';
+
+// Exercises the quick fixes: each fix is applied to its source, the result is analysed again, and the diagnostic it answers must be gone with no error in its place. Also covers the generation of well-typed field values, the range filter, and totality over malformed input.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { analyze } = require('../src/lang/analyze');
+const builtins = require('../src/lang/builtins');
+const { expressionOf } = require('../src/lang/construct');
+const { fixes } = require('../src/lang/fixes');
+const layouts = require('../src/lang/layouts');
+const rulebook = require('../src/lang/rulebook');
+const T = require('../src/lang/types');
+const yaml = require('../src/lang/yaml');
+
+const EVERYWHERE = { line: 1, column: 1, endLine: 1000000, endColumn: 1 };
+
+const found = (source, context) => fixes(analyze(source, context), EVERYWHERE);
+const codes = (source, context) => analyze(source, context).diagnostics.map((d) => d.code);
+
+function offsetOf(text, line, column) {
+    let offset = 0;
+    for (let n = 1; n < line; n++) {
+        offset = text.indexOf('\n', offset) + 1;
+    }
+    return offset + column - 1;
+}
+
+/** Applies the edits of a fix to a text, last edit first, so earlier offsets stay valid. */
+function apply(text, edits) {
+    const ordered = edits
+        .map((edit) => ({ from: offsetOf(text, edit.span.line, edit.span.column), to: offsetOf(text, edit.span.endLine, edit.span.endColumn), text: edit.text }))
+        .sort((a, b) => b.from - a.from);
+    let out = text;
+    for (const edit of ordered) {
+        out = out.slice(0, edit.from) + edit.text + out.slice(edit.to);
+    }
+    return out;
+}
+
+const SANCTION = 'Sanction { .target = e.subject, .layout = "", .cite = {}, .measure = Measure::WARN, .duration = Duration::Permanent, '
+    + '.escalation = Escalation::None, .annotations = {}, .attribution = Attribution::System, .dry_run = DryRun::InheritSafety }';
+
+function rule(name, descriptor = SANCTION, parameter = 'e') {
+    return 'rule<Chat> ' + name + ' { condition { trigger = Trigger::Atomic; guard = Guard::Always; } => verdict = (' + parameter + ') -> '
+        + descriptor + '; }\n';
+}
+
+test('E005: an empty construction is filled on its line', () => {
+    for (const braces of ['{ }', '{}']) {
+        const source = 'const Trigger t = Trigger::Cooled ' + braces + ';';
+        const list = found(source);
+        assert.equal(list.length, 1);
+        assert.deepEqual([list[0].title, list[0].args, list[0].code], ['add-fields', ['.every'], 'E005']);
+        const fixed = apply(source, list[0].edits);
+        assert.equal(fixed, 'const Trigger t = Trigger::Cooled { .every = 1h };');
+        assert.deepEqual(codes(fixed), []);
+    }
+});
+
+test('E005: fields are added one per line, aligned with the fields present', () => {
+    const source = 'const Layout l = Layout {\n    .key    = "k",\n    .reason = "r"\n};';
+    const [fix] = found(source);
+    assert.deepEqual(fix.args, ['.rule, .measure, .duration, .escalation, .annotations']);
+    const fixed = apply(source, fix.edits);
+    assert.equal(fixed, [
+        'const Layout l = Layout {',
+        '    .key    = "k",',
+        '    .reason = "r",',
+        '    .rule        = P.1.1,',
+        '    .measure     = Measure::WARN,',
+        '    .duration    = Duration::Permanent,',
+        '    .escalation  = Escalation::None,',
+        '    .annotations = {}',
+        '};',
+    ].join('\n'));
+    assert.deepEqual(codes(fixed), []);
+});
+
+test('E005: an account is read through the event in scope, and a rule is taken from the registry', () => {
+    const partial = 'Sanction { .layout = "", .cite = {}, .measure = Measure::WARN, .duration = Duration::Permanent, '
+        + '.escalation = Escalation::None, .annotations = {}, .attribution = Attribution::System }';
+    const source = rule('r', partial, 'ev') + 'automaton a { use r; }\n';
+    const [fix] = found(source);
+    assert.deepEqual(fix.args, ['.target, .dry_run']);
+    const fixed = apply(source, fix.edits);
+    assert.ok(fixed.includes('.attribution = Attribution::System, .target = ev.subject, .dry_run = DryRun::InheritSafety }'));
+    assert.deepEqual(codes(fixed), []);
+
+    const context = { rules: rulebook.read('rules:\n  "P.2.4": "c"\n') };
+    const layout = 'const Layout l = Layout { .key = "k", .reason = "r", .measure = Measure::WARN, .duration = Duration::Permanent, '
+        + '.escalation = Escalation::None, .annotations = {} };';
+    const cited = apply(layout, found(layout, context)[0].edits);
+    assert.ok(cited.includes('.annotations = {}, .rule = P.2.4 }'));
+    assert.deepEqual(codes(cited, context), []);
+});
+
+test('E005: no fix where a field has no value that is known to check', () => {
+    assert.deepEqual(codes('const Sanction s = Sanction { };'), ['E005']);
+    assert.deepEqual(found('const Sanction s = Sanction { };'), []);
+});
+
+test('well-typed expressions are generated by type', () => {
+    const scope = { account: 'e.subject', rule: 'P.1.1' };
+    const chat = builtins.event('Chat');
+    assert.ok(expressionOf(builtins.SANCTION, scope).startsWith('Sanction { .target = e.subject, .layout = "", .cite = {}, .measure = Measure::WARN'));
+    assert.equal(expressionOf(builtins.SANCTION, { ...scope, account: null }), null);
+    assert.equal(expressionOf(T.func([chat], T.BOOL, T.Effect.QUERY), { ...scope, account: null }), '(e) -> true');
+    assert.ok(expressionOf(T.func([chat, builtins.event('Break')], builtins.SANCTION, T.Effect.PURE), scope)
+        .startsWith('(e1, e2) -> Sanction { .target = e1.subject'));
+    assert.equal(expressionOf(T.rec('Empty', []), scope), 'Empty { }');
+    assert.equal(expressionOf(chat, scope), null);
+});
+
+test('P019: the fallback branch repeats the last branch', () => {
+    const inline = 'const Int x = select { true => 1 };';
+    const [fix] = found(inline);
+    assert.deepEqual([fix.title, fix.code], ['add-otherwise', 'P019']);
+    const fixed = apply(inline, fix.edits);
+    assert.equal(fixed, 'const Int x = select { true => 1, otherwise => 1 };');
+    assert.deepEqual(codes(fixed), []);
+
+    const lines = 'const Int x = select {\n    true => 1,\n    false => 2,\n};';
+    const spread = apply(lines, found(lines)[0].edits);
+    assert.equal(spread, 'const Int x = select {\n    true => 1,\n    false => 2,\n    otherwise => 2,\n};');
+    assert.deepEqual(codes(spread), []);
+
+    assert.deepEqual(found('const Int x = select { };'), []);
+});
+
+test('E011: a wildcard arm, and over a sum of nullary constructors the arms not covered', () => {
+    const source = 'const Measure m = Measure::WARN; const Int x = match (m) { Measure::WARN => 1 };';
+    const list = found(source);
+    assert.deepEqual(list.map((fix) => fix.title), ['add-wildcard', 'add-arms']);
+    assert.deepEqual(list[1].args, ['CENSURE, MUTE, KICK, QUARANTINE, SUSPENSION, CUSTODY']);
+    const wildcard = apply(source, list[0].edits);
+    assert.equal(wildcard, 'const Measure m = Measure::WARN; const Int x = match (m) { Measure::WARN => 1, _ => 1 };');
+    assert.deepEqual(codes(wildcard), []);
+    const arms = apply(source, list[1].edits);
+    assert.ok(arms.includes('{ Measure::WARN => 1, Measure::CENSURE => 1, Measure::MUTE => 1, Measure::KICK => 1, '
+        + 'Measure::QUARANTINE => 1, Measure::SUSPENSION => 1, Measure::CUSTODY => 1 }'));
+    assert.deepEqual(codes(arms), []);
+});
+
+test('E011: only the wildcard arm over Int and over a sum with a constructor that takes fields', () => {
+    const overInt = 'const Int n = 1; const Int m = match (n) { 1 => 1 };';
+    assert.deepEqual(found(overInt).map((fix) => fix.title), ['add-wildcard']);
+    assert.deepEqual(codes(apply(overInt, found(overInt)[0].edits)), []);
+    const overSum = 'const Escalation s = Escalation::None; const Int m = match (s) { Escalation::None => 1 };';
+    assert.deepEqual(found(overSum).map((fix) => fix.title), ['add-wildcard']);
+    assert.deepEqual(codes(apply(overSum, found(overSum)[0].edits)), []);
+});
+
+test('E019: the Int operand is converted with to_real, or the Real operand with round', () => {
+    const real = 'const Real r = 1 + 2.0;';
+    assert.deepEqual(found(real).map((fix) => fix.title), ['wrap-to-real', 'wrap-round']);
+    const widened = apply(real, found(real)[0].edits);
+    assert.equal(widened, 'const Real r = to_real(1) + 2.0;');
+    assert.deepEqual(codes(widened), []);
+
+    const int = 'const Int n = 2.5 * 4;';
+    const rounded = apply(int, found(int)[1].edits);
+    assert.equal(rounded, 'const Int n = round(2.5) * 4;');
+    assert.deepEqual(codes(rounded), []);
+
+    assert.deepEqual(codes('const Bool b = "a" < "b";'), ['E019']);
+    assert.deepEqual(found('const Bool b = "a" < "b";'), []);
+});
+
+test('W003: one fix per automaton declared after the rule', () => {
+    const source = rule('r') + 'automaton a { }\nautomaton b {\n    priority 1;\n}\n';
+    assert.deepEqual(codes(source), ['W003']);
+    const list = found(source);
+    assert.deepEqual(list.map((fix) => [fix.title, ...fix.args]), [['add-use', 'r', 'a'], ['add-use', 'r', 'b']]);
+    const first = apply(source, list[0].edits);
+    assert.ok(first.includes('automaton a { use r; }\n'));
+    assert.deepEqual(codes(first), []);
+    const second = apply(source, list[1].edits);
+    assert.ok(second.includes('automaton b {\n    priority 1;\n    use r;\n}\n'));
+    assert.deepEqual(codes(second), []);
+
+    const ordered = 'automaton early { }\n' + rule('r') + 'automaton late {}\n';
+    const late = found(ordered);
+    assert.deepEqual(late.map((fix) => fix.args), [['r', 'late']]);
+    const armed = apply(ordered, late[0].edits);
+    assert.ok(armed.includes('automaton late { use r; }\n'));
+    assert.deepEqual(codes(armed), []);
+});
+
+test('R013: a departure annotation with the caret where the ground is stated', () => {
+    const context = {
+        rules: rulebook.read('rules:\n  "P.2.1": "b"\n  "P.2.4": "c"\n'),
+        layouts: layouts.readFile(yaml.parse(
+            ['layouts:', '  toxic:', '    rule: "P.2.4"', '    measure: MUTE', '    duration: 3h', '    escalation: [ "3h", "1d" ]'].join('\n'))),
+        siblings: [],
+    };
+    const descriptor = 'Sanction { .target = e.subject, .layout = "toxic", .cite = { P.2.1 }, .measure = Measure::MUTE, '
+        + '.duration = Duration::Fixed(2h), .escalation = Escalation::None, .annotations = {}, .attribution = Attribution::System, '
+        + '.dry_run = DryRun::InheritSafety }';
+    const source = rule('r', descriptor) + 'automaton a { use r; }\n';
+    assert.deepEqual(codes(source, context), ['R013']);
+    const [fix] = found(source, context);
+    assert.deepEqual([fix.title, fix.edits.length], ['add-depart', 1]);
+    const fixed = apply(source, fix.edits);
+    assert.ok(fixed.includes('.annotations = { Annotation::Depart("") },'));
+    // The empty ground states nothing, so the diagnostic stays until the ground is typed at the caret.
+    assert.deepEqual(codes(fixed, context), ['R013']);
+    const caret = offsetOf(source, fix.edits[0].span.line, fix.edits[0].span.column) + fix.edits[0].cursor;
+    const grounded = fixed.slice(0, caret) + 'agreed' + fixed.slice(caret);
+    assert.ok(grounded.includes('Annotation::Depart("agreed")'));
+    assert.deepEqual(codes(grounded, context), []);
+});
+
+test('only the diagnostics that touch the range are answered', () => {
+    const analysis = analyze('const Real r = 1 + 2.0;');
+    assert.equal(fixes(analysis, { line: 1, column: 19, endLine: 1, endColumn: 19 }).length, 2);
+    assert.equal(fixes(analysis, { line: 1, column: 1, endLine: 1, endColumn: 3 }).length, 0);
+    assert.equal(fixes(analysis, { line: 2, column: 1, endLine: 2, endColumn: 1 }).length, 0);
+});
+
+test('fixes are total over malformed input', () => {
+    for (const source of ['', '}}}', 'select {', 'const Int x = select { a => };', 'const Int x = select { a => 1',
+        'const Int x = match (n) { };', 'const Layout l = Layout {', 'rule<Chat> r', 'automaton a {']) {
+        assert.doesNotThrow(() => found(source), source);
+    }
+});

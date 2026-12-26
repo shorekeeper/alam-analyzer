@@ -1,0 +1,185 @@
+{
+  "name": "alam-analyzer",
+  "icon": "./assets/ext_logo.png",
+  "displayName": "ALAM Analyzer",
+  "description": "%description%",
+  "version": "0.2.1",
+  "publisher": "Minutiae Enforcement",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./src/extension.js",
+  "l10n": "./l10n",
+  "activationEvents": [
+    "onLanguage:alam"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "alam",
+        "aliases": [
+          "ALAM",
+          "alam"
+        ],
+        "extensions": [
+          ".alam"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "alam",
+        "scopeName": "source.alam",
+        "path": "./syntaxes/alam.tmLanguage.json"
+      }
+    ],
+    "semanticTokenTypes": [
+      {
+        "id": "angleBracket",
+        "description": "%semantic.angleBracket.description%"
+      }
+    ],
+    "semanticTokenModifiers": [
+      {
+        "id": "guard",
+        "description": "%semantic.guard.description%"
+      },
+      {
+        "id": "verdict",
+        "description": "%semantic.verdict.description%"
+      },
+      {
+        "id": "query",
+        "description": "%semantic.query.description%"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "alam",
+        "scopes": {
+          "angleBracket": [
+            "punctuation.definition.typeparameters.alam"
+          ]
+        }
+      }
+    ],
+    "configurationDefaults": {
+      "[alam]": {
+        "editor.semanticHighlighting.enabled": true
+      }
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "alamAnalyzer.expandAtCursor",
+          "when": "editorLangId == alam",
+          "group": "navigation@9"
+        }
+      ]
+    },
+    "colors": [
+      {
+        "id": "alamAnalyzer.emphasisCalm",
+        "description": "%color.emphasisCalm.description%",
+        "defaults": { "dark": "#7fd88f", "light": "#2e7d32", "highContrast": "#7fd88f", "highContrastLight": "#2e7d32" }
+      },
+      {
+        "id": "alamAnalyzer.emphasisNotable",
+        "description": "%color.emphasisNotable.description%",
+        "defaults": { "dark": "#e5c07b", "light": "#8a6d00", "highContrast": "#e5c07b", "highContrastLight": "#8a6d00" }
+      },
+      {
+        "id": "alamAnalyzer.emphasisHeavy",
+        "description": "%color.emphasisHeavy.description%",
+        "defaults": { "dark": "#ff9e64", "light": "#b45309", "highContrast": "#ff9e64", "highContrastLight": "#b45309" }
+      },
+      {
+        "id": "alamAnalyzer.emphasisTerminal",
+        "description": "%color.emphasisTerminal.description%",
+        "defaults": { "dark": "#ff6b81", "light": "#c62828", "highContrast": "#ff6b81", "highContrastLight": "#c62828" }
+      },
+      {
+        "id": "alamAnalyzer.emphasisTerminalBackground",
+        "description": "%color.emphasisTerminalBackground.description%",
+        "defaults": { "dark": "#ff6b8133", "light": "#c6282826", "highContrast": "#ff6b8155", "highContrastLight": "#c6282840" }
+      },
+      {
+        "id": "alamAnalyzer.emphasisInert",
+        "description": "%color.emphasisInert.description%",
+        "defaults": { "dark": "#7f848e", "light": "#8c8c8c", "highContrast": "#a0a0a0", "highContrastLight": "#6e6e6e" }
+      }
+    ],
+    "commands": [
+      {
+        "command": "alamAnalyzer.showBuild",
+        "title": "%command.showBuild.title%"
+      },
+      {
+        "command": "alamAnalyzer.setDataDirectory",
+        "title": "%command.setDataDirectory.title%"
+      },
+      {
+        "command": "alamAnalyzer.expandAtCursor",
+        "title": "%command.expandAtCursor.title%"
+      },
+      {
+        "command": "alamAnalyzer.checkWithServer",
+        "title": "%command.checkWithServer.title%"
+      }
+    ],
+    "configuration": {
+      "title": "ALAM Analyzer",
+      "properties": {
+        "alamAnalyzer.development.reloadOnInstall": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.reloadOnInstall.description%"
+        },
+        "alamAnalyzer.workspace.definitionsDirectory": {
+          "type": "string",
+          "default": "",
+          "description": "%config.definitionsDirectory.description%"
+        },
+        "alamAnalyzer.workspace.dataDirectory": {
+          "type": "string",
+          "default": "",
+          "description": "%config.dataDirectory.description%"
+        },
+        "alamAnalyzer.workspace.exclude": {
+          "type": "string",
+          "default": "**/{build,out,target,node_modules}/**",
+          "description": "%config.exclude.description%"
+        },
+        "alamAnalyzer.emphasis.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.emphasis.description%"
+        },
+        "alamAnalyzer.server.checkOnSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.serverCheckOnSave.description%"
+        },
+        "alamAnalyzer.server.argumentFile": {
+          "type": "string",
+          "default": "",
+          "description": "%config.serverArgumentFile.description%"
+        },
+        "alamAnalyzer.server.javaCommand": {
+          "type": "string",
+          "default": "java",
+          "description": "%config.serverJavaCommand.description%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
